@@ -37,6 +37,11 @@ struct StreamCfg {
   // "Gain changes while streaming"). Stream8822c ignores it.
   const std::atomic<int> *live_igi = nullptr;
   std::atomic<unsigned> *gain_retries = nullptr; // counts the transfers of it the chip refused (each is sent again)
+  // A bank that ships past period - guard is normally a fault (the ADC may already be overwriting its
+  // first samples). soft_deadline: deliver it anyway (BankInfo::late), keep streaming, and fault only after
+  // kMaxLateRun such banks in a row. Likewise a bank whose data packets the chip cut short (BankInfo::damaged). For consumers that shrug off a few damaged samples (video) on hosts
+  // whose USB stack stalls now and then (Windows: DPC latency, measured 2026-11-11).
+  bool soft_deadline = false;
 };
 
 struct BankInfo {
@@ -49,6 +54,8 @@ struct BankInfo {
   bool pattern_bad = false; // synthetic: payload differs from the fill pattern
   int igi = -1;            // fixed gain the bank was captured at, both paths (-1: chip AGC, or a live
                            // gain change may be part-way through the bank)
+  bool late = false;       // soft_deadline: shipped past the deadline (first samples may be newer data)
+  bool damaged = false;    // soft_deadline: data packets lost, the trailer closed the bank (missing chunks zeroed)
 };
 
 struct StreamStats {
@@ -58,6 +65,8 @@ struct StreamStats {
   unsigned pattern_bad = 0;
   unsigned start_retries = 0; // starts repeated because the first packet never came (issue #2)
   unsigned depth = 0;      // bulk-IN transfers posted: below StreamCfg::depth when usbfs memory ran short
+  uint64_t late = 0;       // banks delivered past the deadline (soft_deadline)
+  uint64_t damaged = 0;    // banks delivered with chunks missing (soft_deadline)
   double late_max_us = 0, ship_max_us = 0, end_max_us = 0;
   double wall_s = 0;
   std::string error;       // empty unless the stream stopped on a fault

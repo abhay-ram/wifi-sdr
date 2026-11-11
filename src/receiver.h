@@ -55,6 +55,7 @@ struct RxSettings {
                         // host (a Quest 3S with every core loaded: 768, 31 ms at 40 MS/s, 12 MB). All adapters
                         // share the kernel's usbfs limit (usbcore.usbfs_memory_mb, 16 MiB by default): past it
                         // a run posts what fits (64 at least) and says so on stderr
+  bool soft_deadline = false; // 8812BU: deliver banks that ship late instead of restarting (StreamCfg::soft_deadline)
 };
 
 struct RxCaps {
@@ -95,6 +96,8 @@ using BankSink = std::function<void(const uint8_t *bank, size_t bytes, const Ban
 struct RxStatus {
   RxState state = RxState::Closed;
   uint64_t banks = 0, restarts = 0;
+  uint64_t late_banks = 0; // delivered past the deadline (RxSettings::soft_deadline)
+  uint64_t damaged_banks = 0; // delivered with lost chunks zeroed (RxSettings::soft_deadline)
   int channel = 0, width = 20; // channel: the RF's centre channel (Receiver::channel_for), not the primary
   double centre_hz = 0, fs = 0;
   std::string error;     // last fault (cleared on a clean run start)

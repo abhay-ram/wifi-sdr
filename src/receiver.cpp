@@ -345,7 +345,16 @@ void Receiver::worker() {
     StreamCfg c;
     c.la.rate_sel = cur.rate_sel;
     // >= 20 MS/s needs ~13 ms of posted URBs; the 8812CU wants ~100 ms (FINDINGS §4)
-    c.depth = cur.depth > 0 ? std::min(cur.depth, 1024) : _caps.cu || cur.rate_sel <= 2 ? 256 : 64;
+#ifdef _WIN32
+    // Windows drains the WinUSB queue in bursts (its USB stack stalls now and then): at 40 MS/s 256 posted
+    // transfers delivered ~45 % of banks, 2048 (~80 ms, 40 MB) 77-88 %, 4096 less again (2026-11-11).
+    constexpr int kDepthMax = 2048;
+    const int depth_default = cur.rate_sel <= 1 && !_caps.cu ? 2048 : _caps.cu || cur.rate_sel <= 2 ? 256 : 64;
+#else
+    constexpr int kDepthMax = 1024;
+    const int depth_default = _caps.cu || cur.rate_sel <= 2 ? 256 : 64;
+#endif
+    c.depth = cur.depth > 0 ? std::min(cur.depth, kDepthMax) : depth_default;
     c.la.igi = cur.agc ? -1 : igi_for(cur.gain_db, _caps.cu);
     c.la.no_cca = !cur.agc;
     // 0 leaves devourer's DFIR (8822B: BW20 set; 8822C: per width)
@@ -355,6 +364,7 @@ void Receiver::worker() {
     c.gapped = cur.rate_sel < _caps.min_rate_sel;
     c.live_igi = live_gain(cur, step >= 0) ? &_live_igi : nullptr;
     c.gain_retries = &_gain_retries;
+    c.soft_deadline = cur.soft_deadline;
     BankMeta meta;
     meta.gen = gen;
     meta.cfg = cfg;
@@ -396,6 +406,8 @@ void Receiver::worker() {
       {
         std::lock_guard<std::mutex> l(_m);
         _st.banks++;
+        _st.late_banks += bi.late;
+        _st.damaged_banks += bi.damaged;
         // A frequency change inside the same step needs no restart (set() leaves _cfg alone), so the
         // shift follows _set; after a hardware change (_cfg moved on) this run keeps its own frequency.
         meta.shift_hz = (step < 0 && _cfg == cfg ? _set.freq : cur.freq) - centre;
