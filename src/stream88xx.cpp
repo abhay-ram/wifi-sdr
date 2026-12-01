@@ -135,29 +135,39 @@ StreamStats Stream8822b::run(const std::function<bool(const uint8_t *, const Ban
     const Step &op = prog[live_ph];
     const auto &g = igi_reg[op.reg];
     const uint8_t v = static_cast<uint8_t>(live_want | g.keep);
-    switch (op.op) {
-    case Op::Tab:
-      r.r8(static_cast<uint16_t>(kIgiTabReg + v));
-      live_ph++;
-      break;
-    case Op::Write:
-      r.w8(g.reg, v);
-      mixed = true;
-      write_bound = seq + rd.ready() / 5 + 3;
-      live_ph++;
-      break;
-    case Op::Check:
-      if (r.r8(g.reg) == v) {
-        if (++live_ph == static_cast<int>(prog.size())) {
-          live_applied = live_want;
-          live_ph = -1;
-        }
+    try {
+      switch (op.op) {
+      case Op::Tab:
+        r.r8(static_cast<uint16_t>(kIgiTabReg + v));
+        live_ph++;
         break;
+      case Op::Write:
+        r.w8(g.reg, v);
+        mixed = true;
+        write_bound = seq + rd.ready() / 5 + 3;
+        live_ph++;
+        break;
+      case Op::Check:
+        if (r.r8(g.reg) == v) {
+          if (++live_ph == static_cast<int>(prog.size())) {
+            live_applied = live_want;
+            live_ph = -1;
+          }
+          break;
+        }
+        if (++live_fails > 16)
+          throw std::runtime_error("live gain: the IGI write does not hold"); // a restart sets it (la.igi)
+        while (prog[live_ph].op != Op::Tab) // again from this register's table read
+          live_ph--;
       }
+    } catch (const UsbError &) {
+      // MEASURED (Quest 3S, 2026-12-01: 3 in 16 min of watching): the chip refuses one of these transfers now
+      // and then (LIBUSB_ERROR_PIPE) while the stream goes on. The same transfer again with the next bank:
+      // ending the stream for it cost 0.8 s of picture.
       if (++live_fails > 16)
-        throw std::runtime_error("live gain: the IGI write does not hold"); // a restart sets it (la.igi)
-      while (prog[live_ph].op != Op::Tab) // again from this register's table read
-        live_ph--;
+        throw;
+      if (_c.gain_retries)
+        ++*_c.gain_retries;
     }
   };
   // The gain of a bank just delivered, before live_gain() acts on it.

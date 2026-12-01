@@ -226,6 +226,7 @@ RxStatus Receiver::status() const {
   std::lock_guard<std::mutex> l(_m);
   RxStatus s = _st;
   s.settling = _cfg != _st.cfg && _st.state != RxState::Closed;
+  s.gain_retries = _gain_retries;
   return s;
 }
 
@@ -353,6 +354,7 @@ void Receiver::worker() {
       c.la.dma_type = kDmaBothPaths8822b;
     c.gapped = cur.rate_sel < _caps.min_rate_sel;
     c.live_igi = live_gain(cur, step >= 0) ? &_live_igi : nullptr;
+    c.gain_retries = &_gain_retries;
     BankMeta meta;
     meta.gen = gen;
     meta.cfg = cfg;

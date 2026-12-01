@@ -36,6 +36,7 @@ struct StreamCfg {
   // 8822B, continuous, la.igi >= 0: the stream follows this IGI while it runs, no restart (FINDINGS
   // "Gain changes while streaming"). Stream8822c ignores it.
   const std::atomic<int> *live_igi = nullptr;
+  std::atomic<unsigned> *gain_retries = nullptr; // counts the transfers of it the chip refused (each is sent again)
 };
 
 struct BankInfo {

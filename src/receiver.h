@@ -106,6 +106,7 @@ struct RxStatus {
   bool gapped = false;   // the current run is gapped (BankMeta::gapped)
   unsigned start_retries = 0; // stream starts repeated because the first packet never came (issue #2)
   uint64_t reopens = 0;  // in-place re-opens after restarts kept failing
+  unsigned gain_retries = 0; // live gain transfers the chip refused and the stream sent again (since construction)
   int step = -1;         // sweep step of the current run (-1: not sweeping)
   uint32_t pass = 0;     // its sweep pass
 };
@@ -218,6 +219,7 @@ private:
   BankSink _sink;
   std::atomic<bool> _active{false}, _restart{false}, _open{false};
   std::atomic<int> _live_igi{0}; // IGI of _set.gain_db, for the running stream
+  std::atomic<unsigned> _gain_retries{0}; // StreamCfg::gain_retries
   std::thread _worker;
 };
 
