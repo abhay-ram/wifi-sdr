@@ -33,6 +33,7 @@ constexpr uint8_t kSentinel[8] = {0xE1, 0xF1, 0x47, 0x5E, 0xA5, 0xA5, 0xA5, 0xA5
 
 constexpr unsigned kStartRetries = 2;
 constexpr unsigned kMaxLateRun = 64; // soft_deadline: ~13 ms of late banks at 40 MS/s means the chip is not catching up
+constexpr unsigned kMaxJunkRun = 32; // soft_deadline: misframed packets in a row before it is a framing fault
 
 size_t chunk_off(int k) { return Stream8822b::kPrefix + static_cast<size_t>(k) * Stream8822b::kChunk; }
 
@@ -267,6 +268,7 @@ StreamStats Stream8822b::run(const std::function<bool(const uint8_t *, const Ban
 
     const double budget5 = static_cast<double>(period5) - guard5;
     unsigned late_run = 0; // soft_deadline: consecutive late banks
+    unsigned junk_run = 0; // soft_deadline: consecutive packets that look like C2H but are not the one due
     for (uint32_t seq = 0;; seq++) {
       if (stop && *stop)
         break;
@@ -326,9 +328,20 @@ StreamStats Stream8822b::run(const std::function<bool(const uint8_t *, const Ban
         const bool trailer = part == 4;
         const uint8_t *want = trailer ? trl_desc : data_desc;
         const size_t want_len = 24 + (trailer ? kTrailerPayload : kChunk);
-        if (static_cast<size_t>(d.len) != want_len || std::memcmp(d.data, want, 12) != 0)
+        if (static_cast<size_t>(d.len) != want_len || std::memcmp(d.data, want, 12) != 0) {
+          // soft_deadline: a data packet the chip cut short whose first bytes (samples) happen to have the C2H
+          // bit is a stray like the others, not a reason to restart; the trailer's seq check below still
+          // catches a stream that lost its place, and a long run of them still faults.
+          if (_c.soft_deadline && ++junk_run <= kMaxJunkRun) {
+            st.strays++;
+            bi.damaged = true;
+            rd.release();
+            continue;
+          }
           throw std::runtime_error("framing: bank " + std::to_string(seq) + " part " + std::to_string(part) +
                                    " len " + std::to_string(d.len) + " desc " + hex12(d.data));
+        }
+        junk_run = 0;
         if (!trailer) {
           std::memcpy(bank.data() + chunk_off(part), d.data + 24, kChunk);
         } else {

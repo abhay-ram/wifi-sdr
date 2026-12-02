@@ -350,6 +350,10 @@ void Receiver::worker() {
     // transfers delivered ~45 % of banks, 2048 (~80 ms, 40 MB) 77-88 %, 4096 less again (2026-11-11).
     constexpr int kDepthMax = 2048;
     const int depth_default = cur.rate_sel <= 1 && !_caps.cu ? 2048 : _caps.cu || cur.rate_sel <= 2 ? 256 : 64;
+#elif defined(__EMSCRIPTEN__)
+    // a browser on Windows sits on the same WinUSB stack: the page asks for 2048 there (RxSettings::depth)
+    constexpr int kDepthMax = 2048;
+    const int depth_default = _caps.cu || cur.rate_sel <= 2 ? 256 : 64;
 #else
     constexpr int kDepthMax = 1024;
     const int depth_default = _caps.cu || cur.rate_sel <= 2 ? 256 : 64;
